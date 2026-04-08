@@ -1,4 +1,3 @@
-Welcome to the KNU-PROJECT wiki!
 # 프로젝트 분석서
 
 
@@ -410,3 +409,574 @@ Welcome to the KNU-PROJECT wiki!
 | 7–22 | 스키마 | `InterfaceContract`(contract_id, layer, interface_name, input_spec, output_spec, error_handling), `Phase7Output`(interface_contracts, guardrails) |
 | 24–35 | `INTERFACE_SYSTEM_PROMPT` | 모듈 간 통신 계약 + 개발 가드레일 지시 |
 | 38–137 | `sa_phase7_node()` | phase5/6 결과 기반 인터페이스 계약 + 보안/무결성 가드레일 생성 |
+
+### backend/pipeline/nodes/sa_phase8.py (405줄)
+
+| 라인 | 코드 | 설명 |
+|------|------|------|
+| 10–41 | 상수 | `TOKEN_ALIASES`, `TOKEN_STOPWORDS`, `LOW_SIGNAL_TOKENS`, `MIN_CANONICAL_CONFIDENCE`(0.65) |
+| 49–130 | 의존성 유틸 | `_extract_contract_tokens()`, `_collect_contract_token_frequency()`, `_is_cross_cutting_contract()`, `_calculate_dependency_confidence()`, `_parse_req_id_from_contract()`, `_normalize_module_path()`, `_module_aliases()` |
+| 133–227 | 의존성 합성 | `_synthesize_import_dependencies()`(코드 import 힌트), `_synthesize_dependencies()`(explicit + semantic + data-flow 통합) |
+| 230–266 | `_topo_sort_with_batches()` | BFS 기반 위상 정렬 + 병렬 배치 분리(Kahn's algorithm) |
+| 269–405 | `sa_phase8_node()` | 4종 의존성 소스 통합 → 위상 정렬 → 실행 순서 + `sa_output` 전체 SA 페이즈 집계 |
+
+### backend/pipeline/nodes/sa_reverse_context.py (107줄)
+
+| 라인 | 코드 | 설명 |
+|------|------|------|
+| 9–44 | 내부 헬퍼 | `_top_frameworks()`, `_layer_distribution()`, `_top_low_confidence_modules()`, `_module_name()` |
+| 47–106 | `sa_reverse_context_node()` | REVERSE 전용 — 프레임워크·레이어·위상·리스크·다음 단계 통합 요약 생성 |
+
+### backend/pipeline/nodes/sa_reverse_module.py (262줄)
+
+| 라인 | 코드 | 설명 |
+|------|------|------|
+| 9–114 | `build_reverse_module_profiles()` | AST 스캔 기반 모듈 프로파일 생성(파일 수, 함수 수, import 관계) |
+| 117–143 | `batch_label_modules()` | LLM 일괄 호출 → 모듈별 한국어 기능 라벨 자동 부여 |
+| 146–262 | `build_reverse_module_mapping()` | sa_phase1 프로파일 → 아키텍처 매핑 요구사항(MOD-001 등) + confidence 점수 |
+
+### backend/pipeline/nodes/sa_layer_heuristics.py (353줄)
+
+| 라인 | 코드 | 설명 |
+|------|------|------|
+| 6–31 | 상수 | `LAYER_ORDER`(4레이어), `LAYER_KEYWORDS`(키워드→레이어), `FRAMEWORK_LAYER_HINTS`, `BACKEND_FRAMEWORKS`, `FRONTEND_FRAMEWORKS`, `MODULE_SIGNAL_HINTS`, `LAYER_BY_CATEGORY` |
+| 43–127 | 유틸 함수 | `infer_layer_from_path()`, `tokenize_text()`, `normalize_module_path()`, `canonical_module_id()`, `framework_scope_map()`, `module_family()`(backend/frontend/electron 분류), `_path_is_close()`, `scoped_frameworks_for_module()` |
+| 181–282 | `score_layers()` | 30+ 시그널 기반 다중 점수화 → 최고 점수 레이어 + confidence + evidence 반환 |
+| 285–297 | `fallback_mapping_info()` | LLM 실패 시 폴백 레이어 매핑 정보 |
+
+---
+
+## 7. Backend — connectors
+
+### backend/connectors/folder_connector.py (62줄)
+
+| 라인 | 코드 | 설명 |
+|------|------|------|
+| 1–16 | 상수 + import | `IGNORE` 집합 — `node_modules`, `.git`, `__pycache__`, `dist`, `build` 등 무시 |
+| 18–62 | `scan_folder()` | 재귀 파일 트리 빌드 → `{name, path, children}` 구조, 내부 `walk()` 재귀 함수 |
+
+### backend/connectors/result_logger.py (156줄)
+
+| 라인 | 코드 | 설명 |
+|------|------|------|
+| 24 | `_safe_filename()` | 파일명 정규화 헬퍼 |
+| 33 | `save_result()` | JSON 직렬화 → `backend/Data/{timestamp}_{runid}_{name}.json` 저장 |
+| 60 | `delete_session_files()` | `run_id`로 관련 파일 일괄 삭제 |
+| 95 | `delete_exact_file()` | 특정 파일 경로 삭제 |
+
+---
+
+## 8. Backend — observability
+
+### backend/observability/__init__.py (8줄)
+
+| 라인 | 코드 | 설명 |
+|------|------|------|
+| 1–8 | re-export | `get_logger`, `configure_logging`, `NODE_LATENCY`, `NODE_FAILURE`, `track_node`, `make_metrics_app` |
+
+### backend/observability/logger.py (103줄)
+
+| 라인 | 코드 | 설명 |
+|------|------|------|
+| 14 | `_ensure_configured()` | structlog 단회 설정(JSON/dev 렌더러 자동 전환) |
+| 35 | `configure_logging()` | 로깅 초기화 진입점 |
+| 39 | `get_logger()` | structlog 래퍼, `run_id` 바인딩 |
+| 65 | `_FallbackLogger` | structlog 미설치 시 stdlib `logging` 폴백 클래스 |
+
+### backend/observability/metrics.py (94줄)
+
+| 라인 | 코드 | 설명 |
+|------|------|------|
+| 18 | `NODE_LATENCY` | Prometheus Histogram — 노드 처리 시간 |
+| 23 | `NODE_FAILURE` | Prometheus Counter — 노드 실패 수 |
+| 28 | `make_metrics_app()` | Prometheus ASGI 앱 생성(main.py에서 `/metrics` 마운트) |
+| 32 | `track_node()` | context manager — 노드 실행 시간 측정 + 실패 카운트, prometheus_client 미설치 시 no-op |
+
+---
+
+## 9. Backend — orchestration
+
+### backend/orchestration/__init__.py (1줄)
+
+| 라인 | 코드 | 설명 |
+|------|------|------|
+| — | (빈 파일) | 패키지 초기화 |
+
+### backend/orchestration/pipeline_runner.py (330줄)
+
+| 라인 | 코드 | 설명 |
+|------|------|------|
+| 23 | `validate_analysis_inputs()` | 입력 매개변수(api_key, model 등) 검증 |
+| 33 | `build_reverse_context()` | AST 스캔 결과 → 프로젝트 컨텍스트 변환 |
+| 49 | `analysis_pipeline_type()` | action_type 기반 파이프라인 타입 결정 |
+| 57–114 | `_run_pipeline_base()` | 공통 파이프라인 실행 로직(state 초기화, invoke, 결과 수집) |
+| 115–168 | `run_analysis()` | 분석 파이프라인 WS 진입점 — state 초기화 → 파이프라인 실행 → 결과 반환 |
+| 169–191 | `run_revision()` | 수정 파이프라인 실행 |
+| 192–212 | `run_idea_chat()` | 아이디어 채팅 노드 단독 실행 |
+| 213–330 | `stream_pipeline_updates()` | 비동기 제너레이터 — 각 노드 완료 시 WS 스트리밍, `_emit_thinking()`, `_merge_state()` 헬퍼 |
+
+### backend/orchestration/executor.py (38줄)
+
+| 라인 | 코드 | 설명 |
+|------|------|------|
+| 9–13 | `PipelineResult` | `@dataclass` — 파이프라인 결과 컨테이너 |
+| 18–33 | `execute_pipeline()` | REST 동기 호출용 — 파이프라인 invoke → `shape_result()` 통합 |
+
+---
+
+## 10. Backend — transport
+
+### backend/transport/__init__.py (1줄)
+
+| 라인 | 코드 | 설명 |
+|------|------|------|
+| — | (빈 파일) | 패키지 초기화 |
+
+### backend/transport/connection_manager.py (30줄)
+
+| 라인 | 코드 | 설명 |
+|------|------|------|
+| 8 | `ConnectionManager` | `active_connections: set` — 활성 WS 연결 관리, `send_json()` 전송 + 실패 시 연결 제거 |
+| 27 | `manager` | 싱글턴 인스턴스 |
+
+### backend/transport/ws_handler.py (67줄)
+
+| 라인 | 코드 | 설명 |
+|------|------|------|
+| 8–67 | `websocket_pipeline()` | WS accept → 메시지 루프, `type` 필드 기반 라우팅: `analyze`→분석, `revision`→수정, `idea_chat`→아이디어, `stream_pipeline_updates()` 실시간 전송, ConnectionClosed 처리 |
+
+### backend/transport/rest_handler.py (270줄)
+
+| 라인 | 코드 | 설명 |
+|------|------|------|
+| 27–41 | 보안 헬퍼 | `_normalize_path()`, `_is_within_root()`(경로 순회 방지), `register_project_root()`, `is_allowed_project_file()` |
+| 45–76 | Pydantic 요청 스키마 | `AnalysisRequest`, `RevisionRequest`, `IdeaChatRequest`, `ScanRequest`, `ReadFileRequest`, `DeleteSessionRequest`, `HealthResponse` |
+| 80 | `rest_router` | FastAPI APIRouter 인스턴스 |
+| 83 | `GET /health` | 헬스체크 엔드포인트 |
+| 88 | `GET /api/config` | 모델/버전 정보 반환 |
+| 95 | `POST /api/scan-folder` | 폴더 스캔 + 프로젝트 루트 등록 |
+| 110 | `POST /api/read-file` | 파일 읽기(경로 보안 검증 포함) |
+| 134 | `POST /api/analyze` | `execute_pipeline()` 호출 |
+| 163 | `POST /api/revise` | 수정 파이프라인 실행 |
+| 177 | `POST /api/idea-chat` | 아이디어 채팅 실행 |
+| 191 | `DELETE /api/session/{run_id}` | 세션 파일 삭제 |
+
+---
+
+## 11. Backend — result_shaping
+
+### backend/result_shaping/__init__.py (1줄)
+
+| 라인 | 코드 | 설명 |
+|------|------|------|
+| — | re-export | `shape_result`, `deep_sanitize` |
+
+### backend/result_shaping/result_shaper.py (232줄)
+
+| 라인 | 코드 | 설명 |
+|------|------|------|
+| 12–23 | Pydantic 스키마 | `PMOverview`, `SAOverview`, `ProjectOverview` — 정형화된 출력 모델 |
+| 67–151 | 내부 빌더 | `_collect_skipped_phases()`, `_build_pm_overview()`, `_build_sa_overview()`, `_resolve_summary()`, `_build_priority_counts()`, `_build_layer_distribution()`, `_build_data_flags()`, `_compute_next_actions()`, `_build_project_overview()` |
+| 189–231 | `shape_result()` | 파이프라인 원시 출력 → 프론트엔드 친화적 구조(`pm_overview`, `sa_overview`, `project_overview`) |
+| 232 | `deep_sanitize()` | `to_serializable` 호환 별칭 |
+
+### backend/result_shaping/sa_artifact_compiler.py (502줄)
+
+| 라인 | 코드 | 설명 |
+|------|------|------|
+| 14–31 | `compile_sa_artifacts()` | SA 페이즈 데이터 → 5종 산출물 컴파일(LLM 미사용) |
+| 32–56 | `_build_flowchart_spec()` | 위상 정렬 → 실행 단계 순서 그래프 |
+| 57–123 | `_build_uml_component_spec()` | 레이어별 컴포넌트 + 인터페이스 + 관계 |
+| 124–168 | 유틸 | `_data_quality()`, `_strip_module_prefix()`, `_match_container()`, `_normalize_layer_name()` |
+| 169–319 | `_build_container_diagram_spec()` | container_config 기반 컴포넌트/외부시스템/연결 그래프 |
+| 320–341 | `_build_interface_definition_doc()` | 인터페이스 계약 + 가드레일 문서 |
+| 342–502 | `_build_decision_table()` | 역할·레이어·제한·액션 의사결정 테이블 |
+
+### backend/result_shaping/container_config.py (148줄)
+
+| 라인 | 코드 | 설명 |
+|------|------|------|
+| 3 | `LAYER_ORDER` | 레이어 순서 상수 |
+| 6–69 | `CONTAINER_GROUPS` | 컨테이너 그룹 정의(Electron Shell, React UI, Python API 등) |
+| 70–95 | `CONTAINER_EDGES` | 컨테이너 간 연결(IPC, HTTP, process 등) |
+| 96–120 | `EXTERNAL_SYSTEM_SIGNALS` | 외부 시스템 시그널(Gemini API, ChromaDB, PyPI, File System) |
+| 121–148 | `LAYER_FALLBACK_CONTAINERS` | 레이어→기본 컨테이너 매핑 |
+
+---
+
+## 12. Frontend — 엔트리
+
+### src/main.jsx (10줄)
+
+| 라인 | 코드 | 설명 |
+|------|------|------|
+| 1–4 | import | `React`, `ReactDOM`, `App`, `index.css` |
+| 6–10 | `createRoot()` | `#root`에 `<React.StrictMode><App /></React.StrictMode>` 마운트 |
+
+### src/index.css (145줄)
+
+| 라인 | 코드 | 설명 |
+|------|------|------|
+| 1–3 | Tailwind 디렉티브 | `@tailwind base/components/utilities` |
+| 4–30 | CSS 변수 + 글로벌 | 다크 테마 컬러, `app-drag`/`app-no-drag` 영역(Electron frameless), 스크롤바 커스텀 |
+| 31–145 | 컴포넌트 스타일 | `doc-font-up` 스케일링, 마크다운 렌더링, 애니메이션 등 |
+
+### src/App.jsx (79줄)
+
+| 라인 | 코드 | 설명 |
+|------|------|------|
+| 1–10 | 주석 + docblock | 3단 분할 레이아웃 설명 |
+| 12–19 | import | `Panel`/`PanelGroup`/`PanelResizeHandle`, `useAppStore`, Sidebar, Workspace, ChatPanel, SessionPanel, StatusBar |
+| 21–53 | `App()` 컴포넌트 | `useEffect`에서 Electron IPC or 기본 포트(8765) → `connectWebSocket()` + `fetchConfig()` |
+| 55–79 | 3패널 레이아웃 | 상단: 타이틀 바, Sidebar(20%) + Workspace(60%) + ChatPanel+SessionPanel(24%), 하단: StatusBar |
+
+---
+
+## 13. Frontend — store (Zustand)
+
+### src/store/useAppStore.js (581줄)
+
+| 라인 | 코드 | 설명 |
+|------|------|------|
+| 1–38 | import + 초기 상태 | `zustand`, 슬라이스, 헬퍼 함수, WS/파이프라인/결과/뷰포트/채팅/세션 상태 |
+| 40–91 | `_handleWsMessage()` | WS 메시지 `type` 분기: `node_start`/`node_complete`/`pipeline_complete`/`error`/`thinking_log` |
+| 92–131 | 파이프라인 실행 | `startAnalysis()`(L92), `startRevision()`(L116), `sendIdeaChat()`(L132) — `sendWsMessage()` 호출 |
+| 163–188 | `_processResult()` | 파이프라인 결과 → `spreadResultData()` 통해 각 필드 분배 |
+| 189–240 | Viewport/Tab 관리 | `activateCodeTab()`(L189), `activateOutputTab()`(L191), `openFile()`(L196), `updateOpenFileContent()`(L209), `closeFile()`(L222) |
+| 241–261 | 채팅/파일 | `addChatMessage()`(L241), `setChatInput()`(L247), `clearChat()`(L249), `setFileTree()`(L259) |
+| 263–390 | 프로젝트 관리 | `ensureProjectFolderAccess()`(L263), `selectAndScanFolder()`(L286), `openProjectFile()`(L310), `detectLanguage()`(L391) |
+| 411–517 | 세션 CRUD | `createSession()`(L411), `saveCurrentSession()`(L448), `loadSession()`(L481), `deleteSession()`(L518) |
+| 565–581 | `resetPipeline()` | 파이프라인 상태 초기화 |
+
+### src/store/storeHelpers.js (117줄)
+
+| 라인 | 코드 | 설명 |
+|------|------|------|
+| 5 | `SESSION_STORAGE_KEY` | localStorage 키 |
+| 6 | `DEFAULT_VIEWPORT_TAB` | 기본 뷰포트 탭 |
+| 8 | `MODE_TO_ACTION_TYPE` | UI 모드 → 백엔드 액션 타입 매핑 |
+| 14 | `MODE_TO_PIPELINE_TYPE` | UI 모드 → 파이프라인 타입 매핑 |
+| 20 | `normalizeMode()` | 문자열 정규화(create/update/reverse) |
+| 24–37 | 세션 유틸 | `loadSessions()`/`persistSessions()` — localStorage JSON 직렬화 |
+| 38–51 | 탭/결과 유틸 | `cloneViewportTab()`, `normalizeOutputTabId()`, `extractRunId()` |
+| 59–71 | `inferPipelineTypeFromResult()` | 결과 구조에서 파이프라인 타입 추론 |
+| 72–91 | `EMPTY_RESULT_FIELDS` | 빈 결과 상태 초기값 |
+| 92–117 | `spreadResultData()` | 파이프라인 결과 → 스토어 각 필드 분배 |
+
+### src/store/slices/wsSlice.js (58줄)
+
+| 라인 | 코드 | 설명 |
+|------|------|------|
+| 1–9 | 초기 상태 | WS 연결 상태, `setBackendPort()`, `setWsStatus()` |
+| 11–48 | `connectWebSocket()` | `new WebSocket()`, `onmessage` → `_handleWsMessage()` 위임, `onclose` → 3초 후 재연결 |
+| 49–58 | `sendWsMessage()` | JSON 직렬화 전송 |
+
+### src/store/slices/configSlice.js (30줄)
+
+| 라인 | 코드 | 설명 |
+|------|------|------|
+| 1–30 | `createConfigSlice()` | `apiKey`, `model`, `fetchConfig()` — `GET /api/config` → 기본 모델/버전 수신 |
+
+### src/store/debounce.js (12줄)
+
+| 라인 | 코드 | 설명 |
+|------|------|------|
+| 1–12 | `debounce()` | 범용 디바운스(기본 500ms) — 자동저장에 사용 |
+
+---
+
+## 14. Frontend — 컴포넌트 (메인)
+
+### src/components/Sidebar.jsx (175줄)
+
+| 라인 | 코드 | 설명 |
+|------|------|------|
+| 1–21 | import | lucide 아이콘, `useAppStore` |
+| 22–146 | `Sidebar` 컴포넌트 | 프로젝트 로고·타이틀, API 키 입력, 모델 선택 드롭다운(gemini-2.5-flash/pro 등), 폴더 선택, 파일 트리 렌더 |
+| 148 | `FileTreeNode` | 재귀 트리 컴포넌트 — 폴더 펼침/접기 |
+| 158 | `FileTreeItem` | 단일 파일 항목 — 클릭 → `openProjectFile()` |
+
+### src/components/HomeScreen.jsx (161줄)
+
+| 라인 | 코드 | 설명 |
+|------|------|------|
+| 1–38 | import + 상수 | 아이콘, `useAppStore`, 모드 카드 정의 |
+| 39–161 | `HomeScreen` | Create/Update/Reverse 3가지 모드 카드 UI, 프로젝트 설명 textarea, 실행 버튼 → `startAnalysis()` |
+
+### src/components/ChatPanel.jsx (164줄)
+
+| 라인 | 코드 | 설명 |
+|------|------|------|
+| 1–11 | import | 아이콘, `useAppStore` |
+| 12–131 | `ChatPanel` | Chat/Apply 토글, 메시지 히스토리(사용자 파란/어시스턴트 회색 말풍선), 자동 스크롤, 텍스트 입력 + 전송 → `sendIdeaChat()` |
+| 133–164 | `ChatMessage` | 개별 메시지 렌더링 서브 컴포넌트 |
+
+### src/components/Workspace.jsx (233줄)
+
+| 라인 | 코드 | 설명 |
+|------|------|------|
+| 1–32 | import + 상수 | 탭 컴포넌트들, `useAppStore`, 탭 ID 정의 |
+| 33–233 | `Workspace` | 2-tier 탭(상단: 코드 파일 탭, 하단: 출력 탭), PM/SA 드롭다운 메뉴, `activeTabId` 기반 뷰포트 라우팅, 파이프라인 진행 상태에 따라 HomeScreen/PipelineProgress/결과 뷰 전환 |
+
+### src/components/PipelineProgress.jsx (169줄)
+
+| 라인 | 코드 | 설명 |
+|------|------|------|
+| 1–19 | import + 상수 | 아이콘, `useAppStore` |
+| 20–66 | 파이프라인 단계 정의 | CREATE 11단계, UPDATE 14단계, REVERSE 9단계, analysis(PM only) 5단계, revision 1단계, idea_chat 1단계 |
+| 67–138 | `PipelineProgress` | 진행 표시(대기/진행중/완료/에러 아이콘+라벨), Thinking 로그 실시간 스트림 |
+| 139–169 | `StepItem` | 개별 단계 렌더링 서브 컴포넌트 |
+
+### src/components/ResultViewer.jsx (38줄)
+
+| 라인 | 코드 | 설명 |
+|------|------|------|
+| 1–32 | import | 12개 서브 탭 컴포넌트 |
+| 33–38 | `ResultViewer` | `tabId` 기반 탭 라우터 — Overview/RTM/Context/Topology/SA* 탭 분기 |
+
+### src/components/StatusBar.jsx (71줄)
+
+| 라인 | 코드 | 설명 |
+|------|------|------|
+| 1–9 | import | `useAppStore` |
+| 10–71 | `StatusBar` | WS 연결 (🟢/🔴), 파이프라인 상태, 모델명, 백엔드 포트 |
+
+### src/components/CodeViewer.jsx (57줄)
+
+| 라인 | 코드 | 설명 |
+|------|------|------|
+| 1–10 | import | `@monaco-editor/react`, `useAppStore` |
+| 11–57 | `CodeViewer` | Monaco 에디터 래퍼, 언어 자동 감지(확장자 기반), 다크 테마, **편집 가능**(readOnly: false), `onChange` → `updateOpenFileContent()` |
+
+### src/components/SessionPanel.jsx (62줄)
+
+| 라인 | 코드 | 설명 |
+|------|------|------|
+| 1–4 | import | `useAppStore`, 아이콘 |
+| 5–62 | `SessionPanel` | 세션 목록 렌더링(타임스탬프·이름), `loadSession()`, `deleteSession()` 버튼 |
+
+---
+
+## 15. Frontend — resultViewer 서브 컴포넌트 (14개)
+
+### src/components/resultViewer/SharedComponents.jsx (60줄)
+
+| 라인 | 코드 | 설명 |
+|------|------|------|
+| 3 | `StatCard` | 숫자 통계 카드(라벨, 값, 색상) |
+| 13 | `PriorityBadge` | Must/Should/Could 우선순위 배지(빨강/노랑/초록) |
+| 26 | `StatusBadge` | Pass/Fail/Error/Needs_Clarification 등 상태 배지 |
+| 42 | `Section` | 제목+아이콘+children 래퍼 컨테이너 |
+| 53 | `EmptyState` | 데이터 없을 때 "~가 없습니다" 메시지 |
+
+### src/components/resultViewer/resultUtils.js (37줄)
+
+| 라인 | 코드 | 설명 |
+|------|------|------|
+| 5 | `toCompactModuleLabel()` | "핵심 분석 모듈:" 접두사 제거 → 짧은 라벨 |
+| 14 | `buildReqFunctionNameMap()` | `mapped_requirements` → `{REQ_ID: 기능명}` 맵 빌드 |
+| 29 | `layerBadgeTone()` | 레이어명 → Tailwind 배지 색상 클래스 반환 |
+
+### src/components/resultViewer/OverviewTab.jsx (357줄)
+
+| 라인 | 코드 | 설명 |
+|------|------|------|
+| 1–20 | import/state 추출 | `useAppStore`에서 모든 결과 데이터 구조 분해 |
+| 21–80 | 통계 계산 | 요구사항 수, MoSCoW 분포, 카테고리 집계, 오버뷰 데이터 합성(`projectOverview` 우선, 없으면 폴백) |
+| 81–130 | 의사결정 라벨링 | saStatus + criticalGaps + highRiskReqs 기반 → "진행 가능"/"정보 보강 필요"/"주의 필요" |
+| 131–230 | PM 요약 UI | 통계 카드, 카테고리 막대그래프, 리스크 목록 |
+| 231–310 | SA 요약 UI | 기술 타당성, 구현 난이도, 판정 근거, 대안, 건너뛴 단계 |
+| 311–357 | 권장 다음 단계 + 상단 카드 | `next_actions` 순서형 리스트, 막힌 항목·주요 컴포넌트·외부 의존 경계 수 |
+
+### src/components/resultViewer/RTMTab.jsx (57줄)
+
+| 라인 | 코드 | 설명 |
+|------|------|------|
+| 1–57 | 테이블 렌더링 | ID, 카테고리, 설명, 우선순위 배지, 의존성, 테스트 기준 6열 테이블 |
+
+### src/components/resultViewer/ContextTab.jsx (180줄)
+
+| 라인 | 코드 | 설명 |
+|------|------|------|
+| 1–15 | import | `useAppStore`, lucide 아이콘, `Section` |
+| 16–25 | 분기 | `context_spec` 있으면 일반, 없고 `sa_reverse_context`만 있으면 `ReverseContextTab` |
+| 26–100 | 일반 ContextTab | 프로젝트 요약, 핵심 결정사항, 미해결 질문, 기술 스택 제안, 리스크, 다음 단계 |
+| 101–180 | `ReverseContextTab()` | 역분석 요약, 구조 하이라이트, 관측 기술스택, 의존성 관찰, 리스크, 검증 단계 |
+
+### src/components/resultViewer/TopologyTab.jsx (18줄)
+
+| 라인 | 코드 | 설명 |
+|------|------|------|
+| 1–18 | 렌더 | `semantic_graph` 유효 시 `<TopologyGraph>` 렌더링, 없으면 EmptyState |
+
+### src/components/resultViewer/SAArchitectureTab.jsx (393줄)
+
+| 라인 | 코드 | 설명 |
+|------|------|------|
+| 1–50 | 레이어 메타 / 정규화 | `layerMeta` 5+1 레이어 정의, `normalizeLayer()` |
+| 51–100 | 레이어 보드 | `useMemo` 그룹화, 레이어 카드 렌더(클릭 → 필터) |
+| 101–165 | 인터페이스 계약 탐색 | 검색/필터 UI, `inferCommType()` (API/UI/Event/Internal 분류) |
+| 166–210 | `toHumanReadableTitle()` | 영어 인터페이스명 → 한국어 번역(phrase 규칙 + word 사전) |
+| 211–320 | 계약 카드 | 커뮤니케이션 타입 배지, Input→Output 시각화, 레이어 배지 |
+| 321–393 | 통계 카드 + 가드레일 | 매핑 요구사항·활성 레이어·계약·가드레일 수 |
+
+### src/components/resultViewer/SASecurityTab.jsx (260줄)
+
+| 라인 | 코드 | 설명 |
+|------|------|------|
+| 1–30 | 유틸 함수 | `toCompactModuleLabel()`, `extractFileRoot()`, `toKoreanFunctionName()`, `isLikelyFilePath()` |
+| 31–70 | 데이터 매핑 | sa_phase7·sa_phase5에서 req별 타이틀/파일루트 역추적 |
+| 71–100 | `getBoundaryVisual()` | Trust Boundary 종류별 이모지(🌐/🤖/🗄️/💻/🛡️) |
+| 101–140 | RBAC 역할 | 역할 pill 배지 렌더링 |
+| 141–175 | Trust Boundaries | 경계 카드(이모지+이름+데이터+통제) |
+| 176–260 | 권한 매트릭스 | 요구사항·역할·접근수준 3열 테이블(최대 16행) |
+
+### src/components/resultViewer/SATopologyTab.jsx (192줄)
+
+| 라인 | 코드 | 설명 |
+|------|------|------|
+| 1–30 | 상태 추출 | `sa_phase8`의 `topo_queue`, `cyclic_requirements`, `parallel_batches`, `dependency_sources` |
+| 31–60 | `reqMeta` 빌드 | sa_phase5 매핑에서 이름·레이어 추출 |
+| 61–100 | `cyclePathMap` | DFS로 순환 의존성 경로 탐색 |
+| 101–130 | `phaseGroups` | batches → Phase 그룹 또는 단일 순차 큐 |
+| 131–170 | 순환 경고 UI | 순환 의존 모듈 버튼 + 클릭 시 경로 펼치기 |
+| 171–192 | 실행 그룹 UI | Phase별 카드 — 순번·REQ_ID·기능명·레이어 배지 |
+
+### src/components/resultViewer/SASystemDiagramTab.jsx (36줄)
+
+| 라인 | 코드 | 설명 |
+|------|------|------|
+| 1–15 | import | `SAArtifactGraph`, `normalizeContainerDiagramForGraph`, `StatCard` |
+| 16–36 | 요약 통계 + 그래프 | 컴포넌트·외부시스템·연결 수, `normalizeContainerDiagramForGraph()` → `<SAArtifactGraph>` 620px |
+
+### src/components/resultViewer/SAFlowchartTab.jsx (55줄)
+
+| 라인 | 코드 | 설명 |
+|------|------|------|
+| 1–15 | import | `SAArtifactGraph`, `normalizeFlowchartForGraph`, `buildReqFunctionNameMap` |
+| 16–35 | REQ→기능명 매핑 | `reqFunctionNameMap` 생성 → stage별 `function_names` 주입 |
+| 36–55 | 요약 + 그래프 | Stage 수, Parallel 수, 완전성 + 560px 그래프 |
+
+### src/components/resultViewer/SAUMLComponentTab.jsx (82줄)
+
+| 라인 | 코드 | 설명 |
+|------|------|------|
+| 1–20 | import | `SAArtifactGraph`, `normalizeUMLForGraph` |
+| 21–40 | 보기 모드 | `expandedLayer` 상태 — 기본 "cluster", 클릭 시 "detail" 전환 |
+| 41–60 | 대규모 그래프 감지 | `relations ≥ 600` 시 dense 모드 표시 |
+| 61–82 | 그래프 렌더 | 클러스터 노드 클릭 → 해당 레이어 상세 보기 |
+
+### src/components/resultViewer/SAInterfacesTab.jsx (165줄)
+
+| 라인 | 코드 | 설명 |
+|------|------|------|
+| 1–20 | import | `buildReqFunctionNameMap`, `layerBadgeTone`, `Section` |
+| 21–45 | 계약 테이블 | 계약 ID, 레이어, 인터페이스명, Input/Output 미리보기, 상세 열 |
+| 46–80 | 펼치기/접기 | `expandedContractId` 토글 → Input/Output Full JSON 표시 |
+| 81–110 | I/O 포맷팅 | `formatIoPreview()` 86자 truncate, `formatExpandedIo()` JSON pretty-print |
+| 111–165 | Guardrails | 보안 키워드 하이라이트(mTLS, 최소 권한 등 → 앰버 색상) |
+
+### src/components/resultViewer/SADecisionTableTab.jsx (104줄)
+
+| 라인 | 코드 | 설명 |
+|------|------|------|
+| 1–15 | import | `buildReqFunctionNameMap`, `layerBadgeTone` |
+| 16–30 | 톤 함수 | `restrictionTone()` Internal/Public, `actionTone()` ALLOW/REVIEW |
+| 31–104 | Decision 테이블 | 요구사항·Layer·Restriction·Roles·Action 5열 테이블(최대 40행) |
+
+---
+
+## 16. Frontend — 그래프 시스템
+
+### src/components/SAArtifactGraph.jsx (325줄)
+
+| 라인 | 코드 | 설명 |
+|------|------|------|
+| 1–12 | import | `ReactFlow`, `Handle`, `MarkerType`, `Position` |
+| 13–49 | `SAArtifactNode` | 커스텀 노드 — 타이틀, 서브타이틀, 배지, accent 컬러, dimmed/highlighted 상태 |
+| 50–130 | `SAArtifactGraph` 컴포넌트 | `graph.nodes/edges` → ReactFlow 렌더, `FIT_VIEW_OPTIONS`(padding 0.1, zoom 0.05~1.5), 인접성 기반 하이라이트(hover/select 시 연결 노드만 강조) |
+| 131–200 | 줌 레벨 반응 | `zoomLevel < 0.78` 시 저우선 엣지 라벨 숨김 |
+| 201–325 | 사이드 패널 | 선택 노드 상세 — module_id, 기능 목록(테이블), 파일 경로, 매핑 요구사항, 의존 모듈, 증거 |
+
+### src/components/saGraphAdapters.js (379줄)
+
+| 라인 | 코드 | 설명 |
+|------|------|------|
+| 1–3 | import | `graphLayout`, `graphUtils` |
+| 4–79 | `normalizeSystemDiagramForGraph()` | spec → 레이어별 x배치, degree 정렬, 관계 타입별 색상(explicit 파랑/semantic 보라/execution_order 회색) |
+| 80–120 | `normalizeFlowchartForGraph()` | stages → 수평 나열, sequential 파랑/parallel 틸, 기능명 프리뷰 |
+| 121–269 | `normalizeUMLForGraph()` | cluster 모드: 레이어 집계 노드, detail 모드: 개별 컴포넌트 노드, `hideExecutionOrder`/`minConfidence` 필터 |
+| 270–379 | `normalizeContainerDiagramForGraph()` | container_config 기반 — 컴포넌트/외부시스템 그래프, edge 색상(http 파랑/ipc 보라/data 틸/external 앰버) |
+
+### src/components/graphLayout.js (43줄)
+
+| 라인 | 코드 | 설명 |
+|------|------|------|
+| 5 | `LAYER_ORDER` | 5+1 레이어 순서 상수 |
+| 7 | `LAYER_COLOR` | 레이어별 색상 매핑 |
+| 16 | `getLayerX()` | 레이어명 → x좌표(120 + index×620) |
+| 22 | `clamp()` | 값 범위 제한 유틸 |
+| 26–43 | `buildDynamicLayerXMap()` | 활성 레이어 수·최대 아이템 수 기반 동적 갭 계산 → `{layer: x}` 맵 |
+
+### src/components/graphUtils.js (42줄)
+
+| 라인 | 코드 | 설명 |
+|------|------|------|
+| 5 | `groupBy()` | 배열 → 키 함수 기반 그룹 객체 |
+| 14 | `dedupeEdges()` | `source|target|type` 키 중복 엣지 제거 |
+| 22 | `compactPathLabel()` | "핵심 분석 모듈:" 접두사 제거 + 마지막 2 디렉토리 축약(40자 제한) |
+| 33 | `buildDegreeMap()` | 엣지 목록 → `{nodeId: degree}` 연결 수 맵 |
+
+### src/components/TopologyGraph.jsx (478줄)
+
+| 라인 | 코드 | 설명 |
+|------|------|------|
+| 1–14 | import | `@xyflow/react`의 `ReactFlow`, `Background`, `Controls`, `MarkerType`, 색상 상수 |
+| 15–96 | `computeLayeredLayout()` | 의존성 기반 BFS 레이어링 → 우선순위 정렬 → x/y 좌표 계산 |
+| 97–101 | `truncateLabel()` | 긴 라벨 축약 헬퍼 |
+| 102–250 | `TopologyGraph` 컴포넌트 | `rtmMap` 빌드, 노드 원형 스타일(border=우선순위 색), 엣지 smoothstep, NODE_W 332, NODE_H 162 |
+| 251–380 | ReactFlow 렌더 | fitView, zoom 0.2~2, 범례(우선순위 3컬러 + 도형 4종) |
+| 381–470 | 사이드 패널 | 선택 노드 상세 — ID, 설명, 카테고리, 우선순위, 의존성 버튼, 태그, 네비게이션(Workspace 상세/RTM 탭/SA Topology) |
+| 471–478 | `SideSection` | 사이드 패널 내부 섹션 서브 컴포넌트 |
+
+---
+
+## 17. Backend — test
+
+| 파일 | 테스트 대상 |
+|------|-------------|
+| backend/test/test_pipeline_setup.py | 파이프라인 빌드 및 초기화 |
+| backend/test/test_atomizer_fix.py | atomizer 노드 수정 검증 |
+| backend/test/test_llm_regression.py | LLM 호출 회귀 테스트 |
+| backend/test/test_pm_phase5.py | context_spec 노드 |
+| backend/test/test_sa_artifact_compiler.py | SA 산출물 컴파일러 |
+| backend/test/test_sa_phase3.py | 타당성 평가 노드 |
+| backend/test/test_sa_phase5.py | 아키텍처 매핑 노드 |
+| backend/test/test_sa_phase6.py | 보안 경계 노드 |
+| backend/test/test_sa_phase8.py | 위상 정렬 노드 |
+| backend/test/test_sa_reverse_context.py | 역분석 컨텍스트 노드 |
+| backend/test/test_ws.py | WebSocket 핸들러 |
+
+---
+
+## 파일 총 개요
+
+| 카테고리 | 파일 수 | 주요 역할 |
+|----------|---------|-----------|
+| 루트 설정 | 6 | Vite/Tailwind/PostCSS/배치/HTML/npm |
+| Electron | 2 | 데스크톱 셸, IPC preload |
+| Backend 핵심 | 4 | main.py, version, requirements, pytest |
+| Pipeline 코어 | 7 | state, graph, node_base, utils, ast_scanner, chroma, action_type |
+| Pipeline 스키마 | 2 | Pydantic 모델(core.py + __init__.py) |
+| Pipeline 노드 | 22 | PM 5단계 + SA 8단계(+sa_phase3_reverse, sa_phase5_schemas) + 채팅/아이디어 + 역분석 2개 + 휴리스틱 + atomizer + __init__ |
+| Connectors | 2 | 폴더 스캔, 결과 저장 |
+| Observability | 3 | 로깅, Prometheus 메트릭 |
+| Orchestration | 3 | 파이프라인 실행/스트리밍 |
+| Transport | 4 | WS/REST/커넥션 매니저 |
+| Result Shaping | 4 | 결과 정형화, SA 산출물, 컨테이너 설정 |
+| Frontend Store | 5 | Zustand 스토어(메인 + 슬라이스 2개 + 헬퍼 + 디바운스) |
+| Frontend 메인 컴포넌트 | 9 | App, Sidebar, ChatPanel, Workspace, HomeScreen, PipelineProgress, ResultViewer, StatusBar, CodeViewer, SessionPanel |
+| Frontend resultViewer | 14 | 12개 탭 + SharedComponents + resultUtils |
+| Frontend 그래프 | 5 | SAArtifactGraph, saGraphAdapters, graphLayout, graphUtils, TopologyGraph |
+| Backend 테스트 | 11 | 각 노드 단위/통합 테스트 |
+| **합계** | **~103개** | |
