@@ -5,6 +5,8 @@ Welcome to the KNU-PROJECT wiki!
 
 
 # 디렉터리 개요
+
+```text
 navigator/
 ├─ electron/
 │  ├─ main.js                 # Electron 메인 프로세스, 백엔드 사이드카 관리
@@ -58,7 +60,7 @@ navigator/
 ├─ package.json
 ├─ run_v2.bat
 └─ vite.config.js
-
+```
 
 # 파일 총 개요
 
