@@ -78,7 +78,7 @@ navigator/
 | Transport | 4 | WS/REST/커넥션 매니저 |
 | Result Shaping | 4 | 결과 정형화, SA 산출물, 컨테이너 설정 |
 | Frontend Store | 5 | Zustand 스토어(메인 + 슬라이스 2개 + 헬퍼 + 디바운스) |
-| Frontend 메인 컴포넌트 | 9 | App, Sidebar, ChatPanel, Workspace, HomeScreen, PipelineProgress, ResultViewer, StatusBar, CodeViewer, SessionPanel |
+| Frontend 메인 컴포넌트 | 10 | App, Sidebar, ChatPanel, Workspace, HomeScreen, PipelineProgress, ResultViewer, StatusBar, CodeViewer, SessionPanel |
 | Frontend resultViewer | 14 | 12개 탭 + SharedComponents + resultUtils |
 | Frontend 그래프 | 5 | SAArtifactGraph, saGraphAdapters, graphLayout, graphUtils, TopologyGraph |
 | Backend 테스트 | 11 | 각 노드 단위/통합 테스트 |
