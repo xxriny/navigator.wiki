@@ -3,7 +3,7 @@
 | 라인 | 코드 | 설명 |
 |------|------|------|
 | 1–38 | import + 초기 상태 | `zustand`, 슬라이스, 헬퍼 함수, WS/파이프라인/결과/뷰포트/채팅/세션 상태 |
-| 40–91 | `_handleWsMessage()` | WS 메시지 `type` 분기: `node_start`/`node_complete`/`pipeline_complete`/`error`/`thinking_log` |
+| 40–91 | `_handleWsMessage()` | WS 메시지 `type` 분기: 'status' / 'thinking' / 'result' / 'error' / 'pong' |
 | 92–131 | 파이프라인 실행 | `startAnalysis()`(L92), `startRevision()`(L116), `sendIdeaChat()`(L132) — `sendWsMessage()` 호출 |
 | 163–188 | `_processResult()` | 파이프라인 결과 → `spreadResultData()` 통해 각 필드 분배 |
 | 189–240 | Viewport/Tab 관리 | `activateCodeTab()`(L189), `activateOutputTab()`(L191), `openFile()`(L196), `updateOpenFileContent()`(L209), `closeFile()`(L222) |
