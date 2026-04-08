@@ -15,7 +15,7 @@
 
 | 라인 | 코드 | 설명 |
 |------|------|------|
-| 8–67 | `websocket_pipeline()` | WS accept → 메시지 루프, `type` 필드 기반 라우팅: `analyze`→분석, `revision`→수정, `idea_chat`→아이디어, `stream_pipeline_updates()` 실시간 전송, ConnectionClosed 처리 |
+| 8–67 | `websocket_pipeline()` | WS accept → 메시지 루프, `type` 필드 기반 라우팅: `analyze`→분석, `revise `→수정, `idea_chat`→아이디어, `stream_pipeline_updates()` 실시간 전송, ConnectionClosed 처리 |
 
 # 4. backend/transport/rest_handler.py 
 
